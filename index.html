@@ -73,6 +73,12 @@ p{margin:0}
 .panel-cards .kpi{display:flex;flex-direction:column}
 .panel-cards .kpi .hint{flex:1}
 .kpi-action{margin-top:14px;align-self:flex-start}
+.kpi-breakdown{margin-top:14px;padding-top:12px;border-top:1px solid var(--line);display:grid;gap:7px}
+.bd-row{font-size:13.5px;line-height:1.5;overflow-wrap:anywhere}
+.bd-row .bd-label{font-weight:700}
+.bd-row .bd-amount{font-weight:800;white-space:nowrap}
+.bd-row .bd-extra{color:var(--muted);white-space:nowrap}
+.bd-note{color:var(--muted);font-size:12px;line-height:1.45;margin-top:2px}
 .faltante{background:linear-gradient(135deg,#0b63ce,#084a9c);color:#fff;border-radius:var(--radius);padding:22px;box-shadow:var(--shadow);margin-bottom:24px}
 .faltante-head{display:flex;align-items:flex-start;justify-content:space-between;gap:18px;flex-wrap:wrap}
 .faltante-head h2{font-size:21px}
@@ -350,6 +356,36 @@ function barsSVG(months){
     '<div class="legend"><span><span class="sw" style="background:#12805c"></span>Ingresos</span><span><span class="sw" style="background:#c62f3b"></span>Gastos</span></div>';
 }
 /* ============ Panel ============ */
+/* Desglose por cuenta (Caixa / CTT) para las tarjetas de ingresos y gastos.
+   Extra = movimiento no recurrente (sin recurrente_id); ya está incluido en el total de su cuenta. */
+function accountBreakdownHTML(tipo,ym){
+  var buckets=[
+    {key:"caixa",fallback:"Caixa",ids:{},names:[],total:0,extra:0},
+    {key:"ctt",fallback:"CTT",ids:{},names:[],total:0,extra:0},
+    {key:"otras",fallback:"Otras cuentas",ids:{},names:[],total:0,extra:0}
+  ];
+  state.accounts.forEach(function(a){
+    var nombre=(a.nombre||"").toLowerCase();
+    var b=nombre.indexOf("caixa")>=0?buckets[0]:(nombre.indexOf("ctt")>=0?buckets[1]:null);
+    if(b){b.ids[a.id]=1;b.names.push(a.nombre)}
+  });
+  monthMovements(ym).forEach(function(m){
+    if(m.tipo!==tipo)return;
+    var b=buckets[0].ids[m.cuenta_id]?buckets[0]:(buckets[1].ids[m.cuenta_id]?buckets[1]:buckets[2]);
+    b.total+=m.importeCents;
+    if(!m.recurrente_id)b.extra+=m.importeCents;
+  });
+  var cls=tipo==="ingreso"?"pos":"neg";
+  var rows="";
+  buckets.forEach(function(b){
+    if(b.key==="otras"&&!b.total)return;
+    var label=b.fallback;
+    rows+='<div class="bd-row"><span class="bd-label">'+esc(label)+':</span> <span class="bd-amount '+cls+'">'+fmt(b.total)+"</span>"+
+      (b.key==="otras"?"":' <span class="bd-extra">· extras '+fmt(b.extra)+"</span>")+"</div>";
+  });
+  return '<div class="kpi-breakdown">'+rows+
+    '<p class="bd-note">Extras = movimientos no recurrentes, ya incluidos en el total de cada cuenta.</p></div>';
+}
 function vPanel(){
   var panelMonth=todayISO().slice(0,7);
   var t=monthTotals(panelMonth);
@@ -386,8 +422,8 @@ function vPanel(){
   }
   /* Grupo 1: el mes en cifras */
   h+='<section class="panel-group" aria-label="Resumen del mes"><h2>El mes en cifras</h2><div class="panel-cards">'+
-    '<div class="card kpi"><div class="label">Ingresos del mes</div><div class="value pos">'+fmt(t.ingresos)+'</div><div class="hint">'+esc(monthLabel(panelMonth))+"</div></div>"+
-    '<div class="card kpi"><div class="label">Gastos del mes</div><div class="value neg">'+fmt(t.gastos)+'</div><div class="hint">'+esc(monthLabel(panelMonth))+"</div></div>"+
+    '<div class="card kpi"><div class="label">Ingresos del mes</div><div class="value pos">'+fmt(t.ingresos)+'</div><div class="hint">'+esc(monthLabel(panelMonth))+"</div>"+accountBreakdownHTML("ingreso",panelMonth)+"</div>"+
+    '<div class="card kpi"><div class="label">Gastos del mes</div><div class="value neg">'+fmt(t.gastos)+'</div><div class="hint">'+esc(monthLabel(panelMonth))+"</div>"+accountBreakdownHTML("gasto",panelMonth)+"</div>"+
     '<div class="card kpi"><div class="label">Balance del mes</div><div class="value '+(t.balance>=0?"pos":"neg")+'">'+fmtSigned(t.balance)+'</div><div class="hint">'+(t.ingresos?("Ahorras el "+Math.round(t.balance/t.ingresos*100)+"% de tus ingresos"):"Sin ingresos registrados")+"</div></div>"+
     "</div></section>";
   /* Grupo 2: patrimonio, transferencias y próximos pagos */
