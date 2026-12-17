@@ -69,16 +69,21 @@ p{margin:0}
 /* Panel: dos grupos de tres tarjetas + Faltante por Completar */
 .panel-group{margin-bottom:24px}
 .panel-group>h2{font-size:16px;color:var(--blue-dark);margin-bottom:12px}
-.panel-cards{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
-.panel-cards .kpi{display:flex;flex-direction:column}
+.panel-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.panel-cards .kpi{display:flex;flex-direction:column;min-width:0}
 .panel-cards .kpi .hint{flex:1}
 .kpi-action{margin-top:14px;align-self:flex-start}
 .kpi-breakdown{margin-top:14px;padding-top:12px;border-top:1px solid var(--line);display:grid;gap:7px}
 .bd-row{font-size:13.5px;line-height:1.5;overflow-wrap:anywhere}
 .bd-row .bd-label{font-weight:700}
 .bd-row .bd-amount{font-weight:800;white-space:nowrap}
-.bd-row .bd-extra{color:var(--muted);white-space:nowrap}
+.bd-row .bd-extra{color:var(--muted)}
 .bd-note{color:var(--muted);font-size:12px;line-height:1.45;margin-top:2px}
+.field-hint{display:block;color:var(--muted);font-size:12.5px;font-weight:400;margin-top:5px;line-height:1.45}
+.cal-status{margin-top:12px;font-size:13.5px;line-height:1.5;border-radius:11px;padding:10px 12px;background:var(--blue-soft);color:var(--blue-dark)}
+.cal-status.pending{background:var(--amber-bg);color:#6b4a00}
+.cal-status.past{background:#eef2f7;color:var(--muted)}
+.budget-amount{font-size:24px;font-weight:800;white-space:nowrap}
 .faltante{background:linear-gradient(135deg,#0b63ce,#084a9c);color:#fff;border-radius:var(--radius);padding:22px;box-shadow:var(--shadow);margin-bottom:24px}
 .faltante-head{display:flex;align-items:flex-start;justify-content:space-between;gap:18px;flex-wrap:wrap}
 .faltante-head h2{font-size:21px}
@@ -93,7 +98,7 @@ p{margin:0}
 .faltante-eq .eq-item.final .eq-label{color:var(--muted)}
 .faltante-note{color:#dcecfb;font-size:14px;line-height:1.55;margin-top:14px}
 @media(max-width:640px){
-  .panel-cards{grid-template-columns:1fr 1fr;gap:10px}
+  .panel-cards{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
   .panel-cards .kpi:last-child{grid-column:1/-1}
   .faltante{padding:18px}
   .faltante-amount{font-size:32px}
@@ -236,7 +241,7 @@ if(!state.categories||!state.categories.length)state=emptyState();
 function save(){try{localStorage.setItem(LS_KEY,JSON.stringify(state))}catch(e){} updateSyncSide();}
 var view="panel";
 var curMonth=todayISO().slice(0,7);
-var filters={q:"",tipo:"",cuenta:"",categoria:"",mes:"",dia:""};
+var filters={q:"",tipo:"",naturaleza:"",cuenta:"",categoria:"",mes:"",dia:""};
 /* ============ Utilidades ============ */
 function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
 var EUR=new Intl.NumberFormat("es-ES",{style:"currency",currency:"EUR"});
@@ -251,6 +256,27 @@ function accName(id){var a=byId(state.accounts,id);return a?a.nombre:"(cuenta bo
 function catName(id){var c=byId(state.categories,id);return c?c.nombre:"Sin categoría"}
 function catOf(id){return byId(state.categories,id)}
 function toast(msg){var t=document.getElementById("toast");t.textContent=msg;t.classList.add("show");clearTimeout(t._h);t._h=setTimeout(function(){t.classList.remove("show")},3200)}
+/* Naturaleza: "fijo" (se repite cada mes) o "extra" (puntual).
+   Datos antiguos sin naturaleza: con recurrente_id = fijo, sin él = extra. */
+function movNature(m){return (m.naturaleza==="fijo"||m.naturaleza==="extra")?m.naturaleza:(m.recurrente_id?"fijo":"extra")}
+function budgetFecha(b){return b.fecha_pago||(b.mes?String(b.mes).slice(0,7)+"-01":"")}
+function fechaLarga(iso){
+  if(!iso)return "";
+  var q=iso.slice(0,10).split("-");
+  var txt=new Date(+q[0],+q[1]-1,+q[2]).toLocaleDateString("es-ES",{weekday:"long",day:"numeric",month:"long",year:"numeric"});
+  return txt.charAt(0).toUpperCase()+txt.slice(1);
+}
+function normalizeState(){
+  (state.movements||[]).forEach(function(m){m.naturaleza=movNature(m)});
+  (state.budgets||[]).forEach(function(b){
+    b.fecha_pago=budgetFecha(b);
+    b.mes=b.fecha_pago?b.fecha_pago.slice(0,7):(b.mes||"");
+    b.concepto=b.concepto||"";b.cuenta_id=b.cuenta_id||"";
+    b.google_event_id=b.google_event_id||"";
+    b.naturaleza=(b.naturaleza==="extra"?"extra":"fijo");
+  });
+}
+normalizeState();
 /* ============ Cálculos (céntimos exactos) ============ */
 function accountBalance(acc){
   var bal=acc.saldoInicialCents||0;
@@ -323,6 +349,7 @@ function movementRow(m,showActions){
   var meta=dateLabel(m.fecha)+" · "+esc(accName(m.cuenta_id));
   if(m.cuenta_destino_id)meta+=" → "+esc(accName(m.cuenta_destino_id));
   if(m.categoria_id)meta+=" · "+esc(catName(m.categoria_id));
+  if(m.tipo==="ingreso"||m.tipo==="gasto")meta+=' · <span class="tag'+(movNature(m)==="extra"?" amber":"")+'">'+(movNature(m)==="fijo"?"Fijo":"Extra")+"</span>";
   var sign=isIn?"+":(m.tipo==="gasto"?"−":"");
   var cls=isIn?"pos":(m.tipo==="gasto"?"neg":"");
   var h='<div class="row"><div class="avatar" style="background:'+esc(color)+'">'+esc(icon)+'</div><div class="grow"><div class="title">'+esc(m.descripcion||TIPO_LABEL[m.tipo])+'</div><div class="meta">'+meta+(m.notas?" · "+esc(m.notas):"")+'</div></div><div class="amount '+cls+'">'+sign+fmt(m.importeCents)+"</div>";
@@ -356,35 +383,34 @@ function barsSVG(months){
     '<div class="legend"><span><span class="sw" style="background:#12805c"></span>Ingresos</span><span><span class="sw" style="background:#c62f3b"></span>Gastos</span></div>';
 }
 /* ============ Panel ============ */
-/* Desglose por cuenta (Caixa / CTT) para las tarjetas de ingresos y gastos.
-   Extra = movimiento no recurrente (sin recurrente_id); ya está incluido en el total de su cuenta. */
+/* Desglose por cuenta (Caixa / CTT) para las tarjetas de ingresos y gastos:
+   total, fijos y extras de cada cuenta (fijos + extras = total). */
 function accountBreakdownHTML(tipo,ym){
   var buckets=[
-    {key:"caixa",fallback:"Caixa",ids:{},names:[],total:0,extra:0},
-    {key:"ctt",fallback:"CTT",ids:{},names:[],total:0,extra:0},
-    {key:"otras",fallback:"Otras cuentas",ids:{},names:[],total:0,extra:0}
+    {key:"caixa",fallback:"Caixa",ids:{},total:0,fijos:0,extras:0},
+    {key:"ctt",fallback:"CTT",ids:{},total:0,fijos:0,extras:0},
+    {key:"otras",fallback:"Otras cuentas",ids:{},total:0,fijos:0,extras:0}
   ];
   state.accounts.forEach(function(a){
     var nombre=(a.nombre||"").toLowerCase();
     var b=nombre.indexOf("caixa")>=0?buckets[0]:(nombre.indexOf("ctt")>=0?buckets[1]:null);
-    if(b){b.ids[a.id]=1;b.names.push(a.nombre)}
+    if(b)b.ids[a.id]=1;
   });
   monthMovements(ym).forEach(function(m){
     if(m.tipo!==tipo)return;
     var b=buckets[0].ids[m.cuenta_id]?buckets[0]:(buckets[1].ids[m.cuenta_id]?buckets[1]:buckets[2]);
     b.total+=m.importeCents;
-    if(!m.recurrente_id)b.extra+=m.importeCents;
+    if(movNature(m)==="fijo")b.fijos+=m.importeCents;else b.extras+=m.importeCents;
   });
   var cls=tipo==="ingreso"?"pos":"neg";
   var rows="";
   buckets.forEach(function(b){
     if(b.key==="otras"&&!b.total)return;
-    var label=b.fallback;
-    rows+='<div class="bd-row"><span class="bd-label">'+esc(label)+':</span> <span class="bd-amount '+cls+'">'+fmt(b.total)+"</span>"+
-      (b.key==="otras"?"":' <span class="bd-extra">· extras '+fmt(b.extra)+"</span>")+"</div>";
+    rows+='<div class="bd-row"><span class="bd-label">'+esc(b.fallback)+':</span> <span class="bd-amount '+cls+'">'+fmt(b.total)+"</span>"+
+      ' <span class="bd-extra">· fijos '+fmt(b.fijos)+" · extras "+fmt(b.extras)+"</span></div>";
   });
   return '<div class="kpi-breakdown">'+rows+
-    '<p class="bd-note">Extras = movimientos no recurrentes, ya incluidos en el total de cada cuenta.</p></div>';
+    '<p class="bd-note">Fijo = se repite cada mes (recurrente o marcado como fijo) · Extra = puntual. Fijos + extras = total de cada cuenta.</p></div>';
 }
 function vPanel(){
   var panelMonth=todayISO().slice(0,7);
@@ -475,10 +501,11 @@ function vPanel(){
 function alertHTML(a){return '<div class="alert '+a.level+'"><b>'+esc(a.title)+"</b>"+esc(a.text)+"</div>"}
 function buildAlerts(){
   var out=[],ym=todayISO().slice(0,7),t=monthTotals(ym);
-  state.budgets.filter(function(b){return b.mes===ym}).forEach(function(b){
+  state.budgets.filter(function(b){return budgetFecha(b).slice(0,7)===ym}).forEach(function(b){
     var spent=spentInCategory(b.categoria_id,ym),pct=b.limiteCents?spent/b.limiteCents*100:0;
-    if(pct>=100)out.push({level:"red",title:"Presupuesto superado: "+catName(b.categoria_id),text:"Llevas "+fmt(spent)+" de "+fmt(b.limiteCents)+" este mes."});
-    else if(pct>=80)out.push({level:"amber",title:"Cerca del límite: "+catName(b.categoria_id),text:"Llevas el "+Math.round(pct)+"% ("+fmt(spent)+" de "+fmt(b.limiteCents)+")."});
+    var nombre=b.concepto||catName(b.categoria_id);
+    if(pct>=100)out.push({level:"red",title:"Presupuesto superado: "+nombre,text:"Llevas "+fmt(spent)+" de "+fmt(b.limiteCents)+" previstos (pago el "+dateLabel(budgetFecha(b))+")."});
+    else if(pct>=80)out.push({level:"amber",title:"Cerca del límite: "+nombre,text:"Llevas el "+Math.round(pct)+"% ("+fmt(spent)+" de "+fmt(b.limiteCents)+", pago el "+dateLabel(budgetFecha(b))+")."});
   });
   state.accounts.filter(function(a){return a.tipo==="tarjeta"}).forEach(function(a){
     var b=accountBalance(a);
@@ -499,6 +526,7 @@ function filteredMovements(){
     if(filters.mes&&m.fecha.slice(0,7)!==filters.mes)return false;
     if(filters.dia&&m.fecha!==filters.dia)return false;
     if(filters.tipo&&m.tipo!==filters.tipo)return false;
+    if(filters.naturaleza&&movNature(m)!==filters.naturaleza)return false;
     if(filters.cuenta&&m.cuenta_id!==filters.cuenta&&m.cuenta_destino_id!==filters.cuenta)return false;
     if(filters.categoria&&m.categoria_id!==filters.categoria)return false;
     if(filters.q){var hay=(m.descripcion+" "+(m.notas||"")+" "+catName(m.categoria_id)+" "+accName(m.cuenta_id)).toLowerCase();if(hay.indexOf(filters.q.toLowerCase())<0)return false}
@@ -511,6 +539,7 @@ function vMovimientos(){
   var h=topbar("Movimientos","Ingresos, gastos, transferencias y pagos de tarjeta",false);
   h+='<div class="filters"><input type="search" id="fQ" placeholder="Buscar…" value="'+esc(filters.q)+'" aria-label="Buscar">'+
     '<select id="fTipo" aria-label="Tipo"><option value="">Todos los tipos</option>'+Object.keys(TIPO_LABEL).map(function(k){return '<option value="'+k+'"'+(filters.tipo===k?" selected":"")+">"+TIPO_LABEL[k]+"</option>"}).join("")+"</select>"+
+    '<select id="fNaturaleza" aria-label="Naturaleza"><option value="">Fijos y extras</option><option value="fijo"'+(filters.naturaleza==="fijo"?" selected":"")+'>Solo fijos</option><option value="extra"'+(filters.naturaleza==="extra"?" selected":"")+'>Solo extras</option></select>'+
     '<select id="fCuenta" aria-label="Cuenta"><option value="">Todas las cuentas</option>'+state.accounts.map(function(a){return '<option value="'+a.id+'"'+(filters.cuenta===a.id?" selected":"")+">"+esc(a.nombre)+"</option>"}).join("")+"</select>"+
     '<select id="fCat" aria-label="Categoría"><option value="">Todas las categorías</option>'+state.categories.map(function(c){return '<option value="'+c.id+'"'+(filters.categoria===c.id?" selected":"")+">"+esc(c.nombre)+"</option>"}).join("")+"</select>"+
     '<input type="month" id="fMes" value="'+esc(filters.mes)+'" aria-label="Mes" style="width:auto">'+
@@ -542,21 +571,43 @@ function vCuentas(){
   h+='<div class="alert blue" style="margin-top:18px"><b>Cómo funciona la tarjeta</b>Cuando pagas con la tarjeta, registra un gasto en la cuenta de la tarjeta: la deuda sube y el gasto cuenta ese mes. Cuando pagues la tarjeta desde tu banco, usa «Pago de tarjeta»: baja tu banco y baja la deuda, sin contar el gasto dos veces.</div>';
   return h;
 }
-/* ============ Presupuestos ============ */
+/* ============ Presupuestos (pagos previstos con fecha de pago) ============ */
 function vPresupuestos(){
-  var h=topbar("Presupuestos","Límites mensuales por categoría",true);
-  var list=state.budgets.filter(function(b){return b.mes===curMonth});
-  var totLim=0,totSpent=0;list.forEach(function(b){totLim+=b.limiteCents;totSpent+=spentInCategory(b.categoria_id,curMonth)});
-  h+='<div class="section-head"><h2>'+esc(monthLabel(curMonth))+'</h2><button class="btn" id="addBudget">+ Presupuesto</button></div>';
-  if(list.length)h+='<div class="card" style="margin-bottom:16px"><div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px"><b>Total presupuestado</b><span>'+fmt(totSpent)+" de "+fmt(totLim)+'</span></div><div class="bar"><i class="'+(totSpent>totLim?"over":totLim&&totSpent/totLim>0.8?"warn":"")+'" style="width:'+(totLim?Math.min(100,totSpent/totLim*100):0)+'%"></i></div></div>';
-  if(!list.length)return h+'<div class="empty"><b>Sin presupuestos en '+esc(monthLabel(curMonth))+'</b>Pon un límite a categorías como Alimentación u Ocio y te avisaré al llegar al 80% y al superarlo.</div>';
+  var h=topbar("Presupuestos","Pagos previstos con fecha de pago y aviso en tu Google Calendar",false);
+  var hoy=todayISO();
+  var list=state.budgets.slice().sort(function(a,b){return budgetFecha(a).localeCompare(budgetFecha(b))});
+  var pendientes=list.filter(function(b){return budgetFecha(b)>=hoy});
+  var vencidos=list.filter(function(b){return budgetFecha(b)<hoy});
+  var totPend=pendientes.reduce(function(s,b){return s+b.limiteCents},0);
+  h+='<div class="section-head"><h2>Pagos previstos</h2><button class="btn" id="addBudget">+ Presupuesto</button></div>';
+  if(!state.settings.scriptUrl)
+    h+='<div class="alert amber"><b>Google Calendar aún no está conectado</b>Los presupuestos que crees quedarán <b>pendientes de sincronizar</b>. Conecta tu hoja en Ajustes (URL de Apps Script + token) y al sincronizar se crearán en tu Google Calendar con aviso un día antes y el propio día a las 06:30.</div>';
+  if(list.length){
+    var prox=pendientes.length?pendientes[0]:null;
+    h+='<div class="card" style="margin-bottom:16px"><div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px"><b>Pendientes de pago</b><span class="budget-amount">'+fmt(totPend)+"</span></div>"+
+      '<p class="muted small" style="margin-top:6px">'+pendientes.length+" pago(s) pendiente(s)"+
+      (prox?" · Próximo: "+esc(prox.concepto||catName(prox.categoria_id))+" el "+dateLabel(budgetFecha(prox)):"")+
+      (vencidos.length?" · "+vencidos.length+" con fecha pasada":"")+"</p></div>";
+  }
+  if(!list.length)return h+'<div class="empty"><b>Sin presupuestos todavía</b>Añade un pago previsto —alquiler, luz, seguro…— con su fecha de pago elegida en el calendario. Al sincronizar se creará en tu Google Calendar a las 06:30, con aviso un día antes y el propio día, y se borrará solo cuando pase la fecha.</div>';
   h+='<div class="grid cols2eq">'+list.map(function(b){
-    var c=catOf(b.categoria_id),spent=spentInCategory(b.categoria_id,curMonth);
+    var c=catOf(b.categoria_id),fecha=budgetFecha(b);
+    var mesFecha=fecha.slice(0,7);
+    var spent=spentInCategory(b.categoria_id,mesFecha);
     var pct=b.limiteCents?Math.round(spent/b.limiteCents*100):0;
-    var rest=b.limiteCents-spent;
-    return '<div class="card"><div style="display:flex;gap:12px;align-items:center"><div class="avatar" style="background:'+esc(c?c.color:"#64748b")+'">'+esc(c?c.icono:"🎯")+'</div><div style="flex:1;min-width:0"><b>'+esc(catName(b.categoria_id))+'</b><div class="muted small">'+fmt(spent)+" de "+fmt(b.limiteCents)+" · "+pct+"%</div></div>"+
-      '<span class="tag '+(pct>=100?"red":pct>=80?"amber":"green")+'">'+(rest>=0?("Quedan "+fmt(rest)):("Excedido "+fmt(-rest)))+"</span></div>"+
-      '<div class="bar"><i class="'+(pct>=100?"over":pct>=80?"warn":"")+'" style="width:'+Math.min(100,pct)+'%"></i></div>'+
+    var estado=fecha<hoy?["Vencido","red"]:fecha===hoy?["Paga hoy","amber"]:["Pendiente","green"];
+    var cal;
+    if(fecha<hoy)cal='<div class="cal-status past">📅 Fecha pasada: el evento se borra de tu Google Calendar automáticamente.</div>';
+    else if(b.google_event_id&&!b.pendiente_calendario)cal='<div class="cal-status">📅 En tu Google Calendar · Avisos un día antes y el '+dateLabel(fecha)+' a las 06:30.</div>';
+    else cal='<div class="cal-status pending">⏳ Pendiente de sincronizar con Google Calendar.'+(state.settings.scriptUrl?" Pulsa «Sincronizar ahora» en Ajustes.":" Conecta tu hoja en Ajustes para crearlo.")+"</div>";
+    return '<div class="card"><div style="display:flex;gap:12px;align-items:flex-start"><div class="avatar" style="background:'+esc(c?c.color:"#64748b")+'">'+esc(c?c.icono:"🎯")+'</div>'+
+      '<div style="flex:1;min-width:0"><b>'+esc(b.concepto||catName(b.categoria_id))+'</b>'+
+      '<div class="muted small" style="margin-top:2px">'+esc(catName(b.categoria_id))+(b.cuenta_id?" · "+esc(accName(b.cuenta_id)):"")+
+      ' · <span class="tag'+(b.naturaleza==="extra"?" amber":"")+'">'+(b.naturaleza==="extra"?"Extra":"Fijo")+"</span></div>"+
+      '<div class="muted small" style="margin-top:4px">Fecha de pago: <b>'+esc(fechaLarga(fecha))+"</b></div></div>"+
+      '<div style="text-align:right"><div class="budget-amount">'+fmt(b.limiteCents)+'</div><span class="tag '+estado[1]+'">'+estado[0]+"</span></div></div>"+
+      '<div class="muted small" style="margin-top:12px">Gastado en '+esc(catName(b.categoria_id))+" en "+esc(monthLabel(mesFecha))+": "+fmt(spent)+" de "+fmt(b.limiteCents)+" · "+pct+"%</div>"+
+      '<div class="bar"><i class="'+(pct>=100?"over":pct>=80?"warn":"")+'" style="width:'+Math.min(100,pct)+'%"></i></div>'+cal+
       '<div style="display:flex;gap:8px;margin-top:14px"><button class="btn secondary small" data-edit-budget="'+b.id+'">Editar</button><button class="btn danger small" data-del-budget="'+b.id+'">Borrar</button></div></div>';
   }).join("")+"</div>";
   return h;
@@ -614,7 +665,7 @@ function vCalendario(){
   if(!state.recurrents.length)h+='<div class="empty"><b>Sin recurrentes</b>Alquiler, suscripciones, salario… créalos una vez y regístralos con un toque cuando venzan.</div>';
   else h+='<div class="card">'+state.recurrents.slice().sort(function(a,b){return (a.proxima_fecha||"").localeCompare(b.proxima_fecha||"")}).map(function(r){
     var vencido=r.activo&&r.proxima_fecha&&r.proxima_fecha<=todayISO();
-    return '<div class="row"><div class="avatar" style="background:'+(r.tipo==="ingreso"?"#12805c":"#0b63ce")+'">'+(r.tipo==="ingreso"?"💼":"🔁")+'</div><div class="grow"><div class="title">'+esc(r.nombre)+'</div><div class="meta">'+TIPO_LABEL[r.tipo]+" · "+esc(accName(r.cuenta_id))+" · "+esc(catName(r.categoria_id))+" · "+esc(r.frecuencia||"mensual")+" · Próximo: "+dateLabel(r.proxima_fecha)+(r.activo?"":" · Pausado")+"</div></div>"+
+    return '<div class="row"><div class="avatar" style="background:'+(r.tipo==="ingreso"?"#12805c":"#0b63ce")+'">'+(r.tipo==="ingreso"?"💼":"🔁")+'</div><div class="grow"><div class="title">'+esc(r.nombre)+'</div><div class="meta">'+TIPO_LABEL[r.tipo]+" · "+esc(accName(r.cuenta_id))+" · "+esc(catName(r.categoria_id))+" · "+esc(r.frecuencia||"mensual")+" · Próximo: "+dateLabel(r.proxima_fecha)+(r.activo?"":" · Pausado")+' · <span class="tag">Fijo</span></div></div>'+
       (vencido?'<span class="tag amber">Vencido</span>':"")+'<div class="amount '+(r.tipo==="ingreso"?"pos":"neg")+'">'+(r.tipo==="ingreso"?"+":"−")+fmt(r.importeCents)+"</div>"+
       '<div class="row-actions"><button class="mini-btn" data-edit-rec="'+r.id+'" aria-label="Editar">✏️</button><button class="mini-btn del" data-del-rec="'+r.id+'" aria-label="Borrar">🗑</button></div></div>';
   }).join("")+"</div>";
@@ -703,9 +754,9 @@ var APPS_SCRIPT_CODE=[
 "var SPREADSHEET_ID = '1RdwC-6-YSBHwlTRYvpXsXX7tzL-g9WWutFtVjo4rfPI';",
 "var SCHEMA = {",
 "  Cuentas: ['id','nombre','tipo','saldo_inicial_eur','limite_eur','dia_pago','color','activa','creado_en','actualizado_en'],",
-"  Movimientos: ['id','fecha','tipo','cuenta_id','cuenta_destino_id','categoria_id','descripcion','importe_eur','notas','recurrente_id','creado_en','actualizado_en'],",
+"  Movimientos: ['id','fecha','tipo','cuenta_id','cuenta_destino_id','categoria_id','descripcion','importe_eur','notas','recurrente_id','creado_en','actualizado_en','naturaleza'],",
 "  Categorias: ['id','nombre','tipo','color','icono','activa','orden','creado_en','actualizado_en'],",
-"  Presupuestos: ['id','categoria_id','mes','limite_eur','creado_en','actualizado_en'],",
+"  Presupuestos: ['id','categoria_id','mes','limite_eur','creado_en','actualizado_en','concepto','fecha_pago','cuenta_id','google_event_id','naturaleza'],",
 "  Metas: ['id','nombre','objetivo_eur','fecha_objetivo','color','activa','creado_en','actualizado_en'],",
 "  Aportaciones: ['id','meta_id','fecha','importe_eur','cuenta_id','notas','creado_en'],",
 "  Recurrentes: ['id','nombre','tipo','cuenta_id','categoria_id','importe_eur','dia_mes','frecuencia','activo','proxima_fecha','creado_en','actualizado_en'],",
@@ -763,14 +814,88 @@ var APPS_SCRIPT_CODE=[
 "    if (rows.length) sh.getRange(2, 1, rows.length, headers.length).setValues(rows);",
 "  });",
 "}",
+"// --- Google Calendar: un evento por presupuesto, 06:30 Europe/Lisbon ---",
+"function lisbonToday_() { return Utilities.formatDate(new Date(), 'Europe/Lisbon', 'yyyy-MM-dd'); }",
+"function lisbonDateTime_(isoDate, hour, minute) {",
+"  var p = isoDate.split('-');",
+"  var utc = Date.UTC(Number(p[0]), Number(p[1]) - 1, Number(p[2]), hour, minute, 0);",
+"  var shown = Utilities.formatDate(new Date(utc), 'Europe/Lisbon', 'yyyy-MM-dd HH:mm:ss');",
+"  var q = shown.split(/[- :]/);",
+"  var asUtc = Date.UTC(Number(q[0]), Number(q[1]) - 1, Number(q[2]), Number(q[3]), Number(q[4]), Number(q[5]));",
+"  return new Date(utc - (asUtc - utc));",
+"}",
+"function budgetEventTitle_(row) {",
+"  var concepto = row.concepto || 'Presupuesto';",
+"  var importe = Number(row.limite_eur || 0).toFixed(2).replace('.', ',');",
+"  return 'Pago: ' + concepto + ' — ' + importe + ' €';",
+"}",
+"function syncCalendar_(ss) {",
+"  var sh = sheetFor(ss, 'Presupuestos');",
+"  var headers = SCHEMA.Presupuestos;",
+"  var colEvento = headers.indexOf('google_event_id') + 1;",
+"  var cal = CalendarApp.getDefaultCalendar();",
+"  var today = lisbonToday_();",
+"  var validIds = {};",
+"  var last = sh.getLastRow();",
+"  if (last > 1) {",
+"    var values = sh.getRange(2, 1, last - 1, headers.length).getValues();",
+"    values.forEach(function (row, i) {",
+"      var obj = {}; headers.forEach(function (h, j) { obj[h] = cellText(row[j]); });",
+"      if (!obj.id) return;",
+"      var fecha = String(obj.fecha_pago || '').slice(0, 10);",
+"      if (!fecha && obj.mes) fecha = String(obj.mes).slice(0, 7) + '-01';",
+"      var eventId = String(obj.google_event_id || '');",
+"      var ev = null;",
+"      if (eventId) { try { ev = cal.getEventById(eventId); } catch (e) { ev = null; } }",
+"      if (!fecha || fecha < today) {",
+"        if (ev) ev.deleteEvent();",
+"        if (eventId) sh.getRange(i + 2, colEvento).setValue('');",
+"        return;",
+"      }",
+"      validIds[String(obj.id)] = true;",
+"      var start = lisbonDateTime_(fecha, 6, 30);",
+"      var end = new Date(start.getTime() + 30 * 60000);",
+"      var titulo = budgetEventTitle_(obj);",
+"      var descripcion = 'SaldoClaro: pago previsto el ' + fecha + ' a las 06:30. Avisos: un día antes y el propio día a las 06:30.';",
+"      if (!ev) ev = cal.createEvent(titulo, start, end, { description: descripcion });",
+"      else { ev.setTitle(titulo); ev.setTime(start, end); ev.setDescription(descripcion); }",
+"      ev.setTag('saldoclaro_budget_id', String(obj.id));",
+"      ev.removeAllReminders();",
+"      ev.addPopupReminder(1440);",
+"      ev.addPopupReminder(0);",
+"      if (ev.getId() !== eventId) sh.getRange(i + 2, colEvento).setValue(ev.getId());",
+"    });",
+"  }",
+"  var desde = new Date(Date.now() - 90 * 86400000);",
+"  var hasta = new Date(Date.now() + 540 * 86400000);",
+"  cal.getEvents(desde, hasta).forEach(function (ev) {",
+"    var tag = ev.getTag('saldoclaro_budget_id');",
+"    if (tag && !validIds[tag]) ev.deleteEvent();",
+"  });",
+"}",
+"function limpiarEventosVencidos() {",
+"  var ss = SpreadsheetApp.openById(SPREADSHEET_ID);",
+"  syncCalendar_(ss);",
+"}",
+"function instalarLimpiezaDiaria() {",
+"  ScriptApp.getProjectTriggers().forEach(function (t) {",
+"    if (t.getHandlerFunction() === 'limpiarEventosVencidos') ScriptApp.deleteTrigger(t);",
+"  });",
+"  ScriptApp.newTrigger('limpiarEventosVencidos').timeBased().everyDays(1).atHour(7).nearMinute(0).inTimezone('Europe/Lisbon').create();",
+"  limpiarEventosVencidos();",
+"}",
 "function handle(payload) {",
 "  if (!checkToken(payload.token || '')) return jsonOut({ ok: false, error: 'Token no válido' });",
 "  var lock = LockService.getScriptLock();",
 "  lock.waitLock(30000);",
 "  try {",
 "    var ss = SpreadsheetApp.openById(SPREADSHEET_ID);",
-"    if (payload.action === 'push') writeAll(ss, payload.data || {});",
-"    return jsonOut({ ok: true, data: readAll(ss) });",
+"    var calendarError = '';",
+"    if (payload.action === 'push') {",
+"      writeAll(ss, payload.data || {});",
+"      try { syncCalendar_(ss); } catch (calErr) { calendarError = String(calErr); }",
+"    }",
+"    return jsonOut({ ok: true, data: readAll(ss), calendarError: calendarError });",
 "  } catch (err) {",
 "    return jsonOut({ ok: false, error: String(err) });",
 "  } finally { lock.releaseLock(); }",
@@ -799,11 +924,13 @@ function vAjustes(){
     '<div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn secondary" id="saveSyncCfg">Guardar configuración</button>'+
     '<button class="btn" id="syncNow">Sincronizar ahora (subir y bajar)</button></div>'+
     '<p class="muted small" style="margin-top:12px">Estado: <b id="syncStatus">'+esc(s.syncStatus||"Sin sincronizar todavía")+"</b>"+(s.lastSync?" · Última sincronización: "+esc(s.lastSync):"")+"</p>"+
+    '<div class="alert blue" style="margin-top:14px"><b>Google Calendar automático</b>Al guardar un presupuesto con fecha de pago y sincronizar, se crea un evento «Pago: …» en tu Google Calendar principal ese día a las <b>06:30</b> (hora de Portugal), con aviso <b>un día antes a las 06:30</b> y <b>el propio día a las 06:30</b>. Si editas el presupuesto, el evento se actualiza; si lo borras, el evento se borra; y cuando pasa la fecha, el evento se elimina solo (limpieza diaria a las 07:00). Sin sincronizar, el presupuesto queda marcado como pendiente: todavía no está en tu calendario.</div>'+
     '<h3 style="margin:20px 0 8px">Cómo conectar tu hoja (una sola vez)</h3><ol class="steps">'+
     "<li>Abre tu hoja <b>Saldo Claro</b> en Google Sheets.</li>"+
-    "<li>Menú <b>Extensiones → Apps Script</b>. Borra lo que haya y pega el código de abajo (botón «Copiar código»). Guarda con el icono del disquete.</li>"+
+    "<li>Menú <b>Extensiones → Apps Script</b>. Borra lo que haya y pega el código nuevo de abajo (botón «Copiar código»; incluye Google Calendar). Guarda con el icono del disquete.</li>"+
     "<li>En Apps Script, engranaje <b>Configuración del proyecto → Propiedades de la secuencia de comandos</b>: añade la propiedad <code>SALDOCLARO_TOKEN</code> con tu token secreto inventado.</li>"+
-    "<li>Botón azul <b>Implementar → Nueva implementación</b>. Tipo: <b>Aplicación web</b>. Ejecutar como: <b>Yo</b>. Quién tiene acceso: <b>Cualquier persona</b>. Pulsa Implementar y autoriza con tu cuenta.</li>"+
+    "<li><b>Solo una vez:</b> en Apps Script, en el desplegable de funciones elige <b>instalarLimpiezaDiaria</b> y pulsa <b>Ejecutar</b>. Autoriza el acceso a tu hoja y a tu <b>Google Calendar</b>. Esto crea la limpieza diaria (07:00) que borra los eventos cuya fecha ya pasó.</li>"+
+    "<li>Si ya tenías la aplicación web: <b>Implementar → Gestionar implementaciones</b> → lápiz ✏️ → <b>Versión: Nueva versión</b> → <b>Implementar</b> (la URL no cambia). Si es la primera vez: <b>Implementar → Nueva implementación</b>, tipo <b>Aplicación web</b>, ejecutar como <b>Yo</b>, acceso <b>Cualquier persona</b>.</li>"+
     "<li>Copia la <b>URL de la aplicación web</b> (termina en <code>/exec</code>), pégala arriba junto con tu token, pulsa <b>Guardar configuración</b> y luego <b>Sincronizar ahora</b>.</li></ol>"+
     '<div style="display:flex;gap:10px;flex-wrap:wrap;margin:6px 0 12px"><button class="btn secondary small" id="copyScript">Copiar código de Apps Script</button></div>'+
     '<pre class="code" id="scriptCode">'+esc(APPS_SCRIPT_CODE)+"</pre></div>";
@@ -835,9 +962,9 @@ function boolIn(v){return v===true||String(v).toUpperCase()==="TRUE"||v===1||Str
 function stateToRows(){
   return {
     Cuentas:state.accounts.map(function(a){return{id:a.id,nombre:a.nombre,tipo:a.tipo,saldo_inicial_eur:centsToEur(a.saldoInicialCents),limite_eur:a.limiteCents?centsToEur(a.limiteCents):"",dia_pago:a.diaPago||"",color:a.color||"",activa:boolOut(a.activa!==false),creado_en:a.creado_en,actualizado_en:a.actualizado_en}}),
-    Movimientos:state.movements.map(function(m){return{id:m.id,fecha:m.fecha,tipo:m.tipo,cuenta_id:m.cuenta_id,cuenta_destino_id:m.cuenta_destino_id||"",categoria_id:m.categoria_id||"",descripcion:m.descripcion,importe_eur:centsToEur(m.importeCents),notas:m.notas||"",recurrente_id:m.recurrente_id||"",creado_en:m.creado_en,actualizado_en:m.actualizado_en}}),
+    Movimientos:state.movements.map(function(m){return{id:m.id,fecha:m.fecha,tipo:m.tipo,cuenta_id:m.cuenta_id,cuenta_destino_id:m.cuenta_destino_id||"",categoria_id:m.categoria_id||"",descripcion:m.descripcion,importe_eur:centsToEur(m.importeCents),notas:m.notas||"",recurrente_id:m.recurrente_id||"",creado_en:m.creado_en,actualizado_en:m.actualizado_en,naturaleza:movNature(m)}}),
     Categorias:state.categories.map(function(c){return{id:c.id,nombre:c.nombre,tipo:c.tipo,color:c.color,icono:c.icono,activa:boolOut(c.activa!==false),orden:c.orden||0,creado_en:c.creado_en,actualizado_en:c.actualizado_en}}),
-    Presupuestos:state.budgets.map(function(b){return{id:b.id,categoria_id:b.categoria_id,mes:b.mes,limite_eur:centsToEur(b.limiteCents),creado_en:b.creado_en,actualizado_en:b.actualizado_en}}),
+    Presupuestos:state.budgets.map(function(b){return{id:b.id,categoria_id:b.categoria_id,mes:budgetFecha(b).slice(0,7),limite_eur:centsToEur(b.limiteCents),creado_en:b.creado_en,actualizado_en:b.actualizado_en,concepto:b.concepto||catName(b.categoria_id),fecha_pago:budgetFecha(b),cuenta_id:b.cuenta_id||"",google_event_id:b.google_event_id||"",naturaleza:b.naturaleza==="extra"?"extra":"fijo"}}),
     Metas:state.goals.map(function(g){return{id:g.id,nombre:g.nombre,objetivo_eur:centsToEur(g.objetivoCents),fecha_objetivo:g.fecha_objetivo||"",color:g.color||"",activa:boolOut(g.activa!==false),creado_en:g.creado_en,actualizado_en:g.actualizado_en}}),
     Aportaciones:state.contributions.map(function(c){return{id:c.id,meta_id:c.meta_id,fecha:c.fecha,importe_eur:centsToEur(c.importeCents),cuenta_id:c.cuenta_id||"",notas:c.notas||"",creado_en:c.creado_en}}),
     Recurrentes:state.recurrents.map(function(r){return{id:r.id,nombre:r.nombre,tipo:r.tipo,cuenta_id:r.cuenta_id,categoria_id:r.categoria_id||"",importe_eur:centsToEur(r.importeCents),dia_mes:r.dia_mes||"",frecuencia:r.frecuencia||"mensual",activo:boolOut(r.activo!==false),proxima_fecha:r.proxima_fecha||"",creado_en:r.creado_en,actualizado_en:r.actualizado_en}}),
@@ -846,11 +973,14 @@ function stateToRows(){
 }
 function rowsToState(d){
   var keepSettings=state.settings;
+  var oldMov={},oldBud={};
+  (state.movements||[]).forEach(function(m){oldMov[m.id]=m});
+  (state.budgets||[]).forEach(function(b){oldBud[b.id]=b});
   state={
     accounts:(d.Cuentas||[]).map(function(r){return{id:String(r.id),nombre:String(r.nombre||""),tipo:String(r.tipo||"banco"),saldoInicialCents:eurToCents(r.saldo_inicial_eur),limiteCents:r.limite_eur===""?0:eurToCents(r.limite_eur),diaPago:r.dia_pago?+r.dia_pago:0,color:String(r.color||"#0b63ce"),activa:boolIn(r.activa),creado_en:String(r.creado_en||nowISO()),actualizado_en:String(r.actualizado_en||nowISO())}}),
-    movements:(d.Movimientos||[]).map(function(r){return{id:String(r.id),fecha:String(r.fecha||"").slice(0,10),tipo:String(r.tipo||"gasto"),cuenta_id:String(r.cuenta_id||""),cuenta_destino_id:String(r.cuenta_destino_id||""),categoria_id:String(r.categoria_id||""),descripcion:String(r.descripcion||""),importeCents:eurToCents(r.importe_eur),notas:String(r.notas||""),recurrente_id:String(r.recurrente_id||""),creado_en:String(r.creado_en||nowISO()),actualizado_en:String(r.actualizado_en||nowISO())}}),
+    movements:(d.Movimientos||[]).map(function(r){return{id:String(r.id),fecha:String(r.fecha||"").slice(0,10),tipo:String(r.tipo||"gasto"),cuenta_id:String(r.cuenta_id||""),cuenta_destino_id:String(r.cuenta_destino_id||""),categoria_id:String(r.categoria_id||""),descripcion:String(r.descripcion||""),importeCents:eurToCents(r.importe_eur),notas:String(r.notas||""),recurrente_id:String(r.recurrente_id||""),naturaleza:(r.naturaleza==="fijo"||r.naturaleza==="extra")?r.naturaleza:((oldMov[String(r.id)]||{}).naturaleza||(r.recurrente_id?"fijo":"extra")),creado_en:String(r.creado_en||nowISO()),actualizado_en:String(r.actualizado_en||nowISO())}}),
     categories:(d.Categorias||[]).length?(d.Categorias||[]).map(function(r){return{id:String(r.id),nombre:String(r.nombre||""),tipo:String(r.tipo||"gasto"),color:String(r.color||"#64748b"),icono:String(r.icono||"🧾"),activa:boolIn(r.activa),orden:+r.orden||0,creado_en:String(r.creado_en||nowISO()),actualizado_en:String(r.actualizado_en||nowISO())}}):state.categories,
-    budgets:(d.Presupuestos||[]).map(function(r){return{id:String(r.id),categoria_id:String(r.categoria_id||""),mes:String(r.mes||"").slice(0,7),limiteCents:eurToCents(r.limite_eur),creado_en:String(r.creado_en||nowISO()),actualizado_en:String(r.actualizado_en||nowISO())}}),
+    budgets:(d.Presupuestos||[]).map(function(r){var old=oldBud[String(r.id)]||{};var fecha=String(r.fecha_pago||"").slice(0,10)||old.fecha_pago||(r.mes?String(r.mes).slice(0,7)+"-01":"");return{id:String(r.id),categoria_id:String(r.categoria_id||""),concepto:String(r.concepto||old.concepto||""),fecha_pago:fecha,mes:fecha?fecha.slice(0,7):String(r.mes||"").slice(0,7),cuenta_id:String(r.cuenta_id||old.cuenta_id||""),google_event_id:String(r.google_event_id||old.google_event_id||""),naturaleza:r.naturaleza==="extra"?"extra":(r.naturaleza==="fijo"?"fijo":(old.naturaleza||"fijo")),limiteCents:eurToCents(r.limite_eur),creado_en:String(r.creado_en||nowISO()),actualizado_en:String(r.actualizado_en||nowISO())}}),
     goals:(d.Metas||[]).map(function(r){return{id:String(r.id),nombre:String(r.nombre||""),objetivoCents:eurToCents(r.objetivo_eur),fecha_objetivo:String(r.fecha_objetivo||"").slice(0,10),color:String(r.color||"#0b63ce"),activa:boolIn(r.activa),creado_en:String(r.creado_en||nowISO()),actualizado_en:String(r.actualizado_en||nowISO())}}),
     contributions:(d.Aportaciones||[]).map(function(r){return{id:String(r.id),meta_id:String(r.meta_id||""),fecha:String(r.fecha||"").slice(0,10),importeCents:eurToCents(r.importe_eur),cuenta_id:String(r.cuenta_id||""),notas:String(r.notas||""),creado_en:String(r.creado_en||nowISO())}}),
     recurrents:(d.Recurrentes||[]).map(function(r){return{id:String(r.id),nombre:String(r.nombre||""),tipo:String(r.tipo||"gasto"),cuenta_id:String(r.cuenta_id||""),categoria_id:String(r.categoria_id||""),importeCents:eurToCents(r.importe_eur),dia_mes:r.dia_mes?+r.dia_mes:0,frecuencia:String(r.frecuencia||"mensual"),activo:boolIn(r.activo),proxima_fecha:String(r.proxima_fecha||"").slice(0,10),creado_en:String(r.creado_en||nowISO()),actualizado_en:String(r.actualizado_en||nowISO())}}),
@@ -866,11 +996,21 @@ function mergeRows(local,remote){
     (remote[sheet]||[]).forEach(function(r){map[String(r.id)]=r});
     (local[sheet]||[]).forEach(function(r){
       var id=String(r.id),other=map[id];
-      if(!other||String(r.actualizado_en||r.creado_en||"")>=String(other.actualizado_en||other.creado_en||""))map[id]=r;
+      var winner=(!other||String(r.actualizado_en||r.creado_en||"")>=String(other.actualizado_en||other.creado_en||""))?r:other;
+      var loser=winner===r?other:r,merged={};
+      if(loser)Object.keys(loser).forEach(function(k){merged[k]=loser[k]});
+      Object.keys(winner).forEach(function(k){
+        if(winner[k]!==""&&winner[k]!=null)merged[k]=winner[k];
+        else if(!(k in merged))merged[k]=winner[k];
+      });
+      map[id]=merged;
     });
     out[sheet]=Object.keys(map).map(function(k){return map[k]});
   });
   return out;
+}
+function maybeAutoSync(){
+  if(state.settings.scriptUrl)setTimeout(function(){syncNow(null)},80);
 }
 function scriptFetch(payload){
   return fetch(state.settings.scriptUrl,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(payload)})
@@ -888,9 +1028,15 @@ function syncNow(btn){
   }).then(function(res){
     if(!res.ok)throw new Error(res.error||"No se pudo escribir en la hoja");
     rowsToState(res.data||{});
+    normalizeState();
     state.settings.lastSync=new Date().toLocaleString("es-ES");
-    state.settings.syncStatus="Sincronizado correctamente ✓";
-    save();render();toast("Sincronizado con tu hoja ✓");
+    if(res.calendarError){
+      state.settings.syncStatus="Hoja sincronizada, pero Google Calendar falló: "+res.calendarError+" — ejecuta instalarLimpiezaDiaria en Apps Script y autoriza Calendar";
+      save();render();toast("Hoja sincronizada ✓ Google Calendar pendiente de autorizar");
+    }else{
+      state.settings.syncStatus="Sincronizado correctamente ✓ (hoja y Google Calendar)";
+      save();render();toast("Sincronizado con tu hoja y Google Calendar ✓");
+    }
   }).catch(function(err){
     state.settings.syncStatus="Error: "+err.message+" — tus datos locales están a salvo, inténtalo de nuevo";
     save();render();toast("No se pudo sincronizar. Tus datos locales están a salvo.");
@@ -913,6 +1059,7 @@ function openForm(title,fields,values,onSubmit,submitLabel){
     }else{
       h+='<input name="'+f.name+'" type="'+(f.type||"text")+'" value="'+esc(v)+'" placeholder="'+esc(f.placeholder||"")+'"'+(f.required?" required":"")+(f.step?' step="'+f.step+'"':"")+(f.min!=null?' min="'+f.min+'"':"")+(f.inputmode?' inputmode="'+f.inputmode+'"':"")+">";
     }
+    if(f.hint)h+='<span class="field-hint">'+esc(f.hint)+"</span>";
     h+="</label>";
   });
   h+='</div><div class="actions"><button type="button" class="btn ghost" id="cancelBtn">Cancelar</button><button type="submit" class="btn">'+esc(submitLabel||"Guardar")+"</button></div></form>";
@@ -946,7 +1093,7 @@ function needAccount(){
 function movementForm(existing,preset){
   if(needAccount())return;
   var m=existing||Object.assign({tipo:"gasto",fecha:todayISO(),cuenta_id:state.accounts[0].id,cuenta_destino_id:"",categoria_id:"",descripcion:"",importeCents:0,notas:""},preset||{});
-  var values={tipo:m.tipo,fecha:m.fecha,cuenta_id:m.cuenta_id,cuenta_destino_id:m.cuenta_destino_id||"",categoria_id:m.categoria_id||"",descripcion:m.descripcion,importe:m.importeCents?(m.importeCents/100).toFixed(2):"",notas:m.notas||""};
+  var values={tipo:m.tipo,fecha:m.fecha,cuenta_id:m.cuenta_id,cuenta_destino_id:m.cuenta_destino_id||"",categoria_id:m.categoria_id||"",descripcion:m.descripcion,importe:m.importeCents?(m.importeCents/100).toFixed(2):"",notas:m.notas||"",naturaleza:existing?movNature(existing):(m.naturaleza||"extra")};
   function fieldsFor(tipo){
     var f=[{name:"tipo",label:"Tipo",type:"select",options:Object.keys(TIPO_LABEL).map(function(k){return[k,TIPO_LABEL[k]]})},
       {name:"importe",label:"Importe (€)",type:"number",step:"0.01",min:"0.01",required:true,inputmode:"decimal",placeholder:"0,00"},
@@ -961,6 +1108,7 @@ function movementForm(existing,preset){
     }else{
       f.push({name:"cuenta_id",label:"Cuenta",type:"select",options:accountOptions()});
       f.push({name:"categoria_id",label:"Categoría",type:"select",options:categoryOptions(tipo)});
+      f.push({name:"naturaleza",label:"Naturaleza",type:"select",options:[["fijo","Fijo (se repite cada mes)"],["extra","Extra (puntual)"]],hint:"Fijo = ingreso o gasto habitual de cada mes. Extra = puntual, no recurrente."});
     }
     f.push({name:"notas",label:"Notas (opcional)",full:true});
     return f;
@@ -978,6 +1126,7 @@ function movementForm(existing,preset){
         categoria_id:(data.tipo==="ingreso"||data.tipo==="gasto")?(data.categoria_id||""):"",
         descripcion:data.descripcion.trim(),importeCents:cents,notas:(data.notas||"").trim(),
         recurrente_id:existing?(existing.recurrente_id||""):"",
+        naturaleza:(data.tipo==="ingreso"||data.tipo==="gasto")?(data.naturaleza==="fijo"?"fijo":"extra"):"",
         creado_en:existing?existing.creado_en:nowISO(),actualizado_en:nowISO()};
       if(existing){var i=state.movements.indexOf(existing);state.movements[i]=rec}
       else state.movements.push(rec);
@@ -1028,22 +1177,32 @@ function categoryForm(existing){
     toast("Categoría guardada ✓");
   });
 }
-/* ---- Presupuesto ---- */
+/* ---- Presupuesto (pago previsto con fecha de pago) ---- */
 function budgetForm(existing){
-  var b=existing||{categoria_id:(categoryOptions("gasto")[0]||[""])[0],mes:curMonth,limiteCents:0};
+  var b=existing||{concepto:"",categoria_id:(categoryOptions("gasto")[0]||[""])[0],fecha_pago:todayISO(),cuenta_id:"",naturaleza:"fijo",limiteCents:0};
   openForm(existing?"Editar presupuesto":"Nuevo presupuesto",[
+    {name:"concepto",label:"Concepto",full:true,placeholder:"Ej.: Alquiler, luz, seguro del coche…",hint:"Si lo dejas vacío se usará el nombre de la categoría."},
     {name:"categoria_id",label:"Categoría de gasto",type:"select",options:categoryOptions("gasto")},
-    {name:"mes",label:"Mes",type:"month",required:true},
-    {name:"limite",label:"Límite mensual (€)",type:"number",step:"0.01",min:"0.01",required:true,inputmode:"decimal"}
-  ],{categoria_id:b.categoria_id,mes:b.mes,limite:b.limiteCents?(b.limiteCents/100).toFixed(2):""},function(data){
+    {name:"limite",label:"Importe a pagar (€)",type:"number",step:"0.01",min:"0.01",required:true,inputmode:"decimal"},
+    {name:"fecha_pago",label:"Fecha de pago",type:"date",required:true,hint:"Elige el día en el calendario. Al sincronizar se creará en tu Google Calendar a las 06:30, con aviso un día antes y el propio día a las 06:30, y se borrará solo cuando pase la fecha."},
+    {name:"cuenta_id",label:"Cuenta (opcional)",type:"select",options:[["","— Sin especificar —"]].concat(accountOptions())},
+    {name:"naturaleza",label:"Naturaleza",type:"select",options:[["fijo","Fijo (se repite cada mes)"],["extra","Extra (puntual)"]]}
+  ],{concepto:b.concepto||"",categoria_id:b.categoria_id,limite:b.limiteCents?(b.limiteCents/100).toFixed(2):"",
+     fecha_pago:budgetFecha(b)||todayISO(),cuenta_id:b.cuenta_id||"",naturaleza:b.naturaleza==="extra"?"extra":"fijo"},
+  function(data){
     var cents=parseAmount(data.limite);
-    if(!cents||cents<=0){toast("Escribe un límite válido");return false}
-    var dup=state.budgets.some(function(x){return x.categoria_id===data.categoria_id&&x.mes===data.mes&&(!existing||x.id!==existing.id)});
-    if(dup){toast("Ya hay un presupuesto para esa categoría en ese mes");return false}
-    var rec={id:existing?existing.id:uid(),categoria_id:data.categoria_id,mes:data.mes,limiteCents:cents,
+    if(!cents||cents<=0){toast("Escribe un importe válido");return false}
+    if(!data.fecha_pago){toast("Elige la fecha de pago en el calendario");return false}
+    var rec={id:existing?existing.id:uid(),
+      concepto:(data.concepto||"").trim()||catName(data.categoria_id),
+      categoria_id:data.categoria_id,fecha_pago:data.fecha_pago,mes:data.fecha_pago.slice(0,7),
+      cuenta_id:data.cuenta_id||"",naturaleza:data.naturaleza==="extra"?"extra":"fijo",
+      limiteCents:cents,google_event_id:existing?(existing.google_event_id||""):"",
+      pendiente_calendario:true,
       creado_en:existing?existing.creado_en:nowISO(),actualizado_en:nowISO()};
     if(existing)state.budgets[state.budgets.indexOf(existing)]=rec;else state.budgets.push(rec);
-    curMonth=data.mes;toast("Presupuesto guardado ✓");
+    if(state.settings.scriptUrl){toast("Presupuesto guardado ✓ Actualizando tu Google Calendar…");maybeAutoSync()}
+    else toast("Presupuesto guardado ✓ Pendiente de sincronizar con Google Calendar");
   });
 }
 /* ---- Meta y aportación ---- */
@@ -1114,7 +1273,7 @@ function runDueRecurrents(){
     var guard=0;
     while(r.activo&&r.proxima_fecha&&r.proxima_fecha<=todayISO()&&guard<24){
       state.movements.push({id:uid(),fecha:r.proxima_fecha,tipo:r.tipo,cuenta_id:r.cuenta_id,cuenta_destino_id:"",
-        categoria_id:r.categoria_id||"",descripcion:r.nombre,importeCents:r.importeCents,notas:"Recurrente",
+        categoria_id:r.categoria_id||"",descripcion:r.nombre,importeCents:r.importeCents,notas:"Recurrente",naturaleza:"fijo",
         recurrente_id:r.id,creado_en:nowISO(),actualizado_en:nowISO()});
       r.proxima_fecha=advanceDate(r.proxima_fecha,r.frecuencia);
       r.actualizado_en=nowISO();count++;guard++;
@@ -1130,9 +1289,9 @@ function download(name,content,type){
   setTimeout(function(){URL.revokeObjectURL(a.href)},2000);
 }
 function exportCSV(){
-  var rows=[["fecha","tipo","descripcion","categoria","cuenta","cuenta_destino","importe_eur","notas"]];
+  var rows=[["fecha","tipo","naturaleza","descripcion","categoria","cuenta","cuenta_destino","importe_eur","notas"]];
   filteredMovements().slice().reverse().forEach(function(m){
-    rows.push([m.fecha,TIPO_LABEL[m.tipo],m.descripcion,catName(m.categoria_id),accName(m.cuenta_id),
+    rows.push([m.fecha,TIPO_LABEL[m.tipo],(m.tipo==="ingreso"||m.tipo==="gasto")?(movNature(m)==="fijo"?"Fijo":"Extra"):"",m.descripcion,catName(m.categoria_id),accName(m.cuenta_id),
       m.cuenta_destino_id?accName(m.cuenta_destino_id):"",((m.tipo==="gasto"?-1:1)*m.importeCents/100).toFixed(2),m.notas||""]);
   });
   var csv=rows.map(function(r){return r.map(function(c){return '"'+String(c).replace(/"/g,'""')+'"'}).join(";")}).join("\r\n");
@@ -1149,7 +1308,7 @@ function bindAll(attr,fn){
 function bindView(){
   bindAll("data-goto",function(v){view=v;render();window.scrollTo(0,0)});
   bindAll("data-goto-transfers",function(mes){
-    filters={q:"",tipo:"transferencia",cuenta:"",categoria:"",mes:mes,dia:""};
+    filters={q:"",tipo:"transferencia",naturaleza:"",cuenta:"",categoria:"",mes:mes,dia:""};
     view="movimientos";render();window.scrollTo(0,0);
   });
   bindAll("data-edit-mov",function(id){movementForm(byId(state.movements,id))});
@@ -1177,8 +1336,10 @@ function bindView(){
   on("addBudget",function(){budgetForm(null)});
   bindAll("data-edit-budget",function(id){budgetForm(byId(state.budgets,id))});
   bindAll("data-del-budget",function(id){
-    confirmAction("Borrar presupuesto","Se borrará este presupuesto.",function(){
-      state.budgets=state.budgets.filter(function(x){return x.id!==id});toast("Presupuesto borrado");
+    confirmAction("Borrar presupuesto","Se borrará este presupuesto y, al sincronizar, también su evento de Google Calendar.",function(){
+      state.budgets=state.budgets.filter(function(x){return x.id!==id});
+      if(state.settings.scriptUrl){toast("Presupuesto borrado · Borrando su evento de Google Calendar…");maybeAutoSync()}
+      else toast("Presupuesto borrado");
     });
   });
   on("addGoal",function(){goalForm(null)});
@@ -1222,10 +1383,11 @@ function bindView(){
   if(fq){
     fq.oninput=function(){filters.q=fq.value;var pos=fq.selectionStart;render();var n=document.getElementById("fQ");n.focus();n.setSelectionRange(pos,pos)};
     document.getElementById("fTipo").onchange=function(e){filters.tipo=e.target.value;render()};
+    document.getElementById("fNaturaleza").onchange=function(e){filters.naturaleza=e.target.value;render()};
     document.getElementById("fCuenta").onchange=function(e){filters.cuenta=e.target.value;render()};
     document.getElementById("fCat").onchange=function(e){filters.categoria=e.target.value;render()};
     document.getElementById("fMes").onchange=function(e){filters.mes=e.target.value;render()};
-    on("fClear",function(){filters={q:"",tipo:"",cuenta:"",categoria:"",mes:"",dia:""};render()});
+    on("fClear",function(){filters={q:"",tipo:"",naturaleza:"",cuenta:"",categoria:"",mes:"",dia:""};render()});
     on("clearDay",function(){filters.dia="";render()});
     on("btnCSV",exportCSV);
   }
@@ -1258,7 +1420,7 @@ function bindView(){
     file.text().then(function(text){
       var data=JSON.parse(text);
       if(!data||!Array.isArray(data.accounts)||!Array.isArray(data.movements))throw new Error("formato");
-      var keep=state.settings;state=data;state.settings=keep;
+      var keep=state.settings;state=data;state.settings=keep;normalizeState();
       save();render();toast("Copia importada ✓");
     }).catch(function(){toast("Ese archivo no es una copia válida de SaldoClaro")});
   };
