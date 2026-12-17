@@ -66,6 +66,35 @@ p{margin:0}
 .kpi .value{font-size:27px;font-weight:800;margin-top:6px;letter-spacing:-.4px}
 .kpi .hint{color:var(--muted);font-size:13px;margin-top:5px}
 .pos{color:var(--green)} .neg{color:var(--red)}
+/* Panel: dos grupos de tres tarjetas + Faltante por Completar */
+.panel-group{margin-bottom:24px}
+.panel-group>h2{font-size:16px;color:var(--blue-dark);margin-bottom:12px}
+.panel-cards{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+.panel-cards .kpi{display:flex;flex-direction:column}
+.panel-cards .kpi .hint{flex:1}
+.kpi-action{margin-top:14px;align-self:flex-start}
+.faltante{background:linear-gradient(135deg,#0b63ce,#084a9c);color:#fff;border-radius:var(--radius);padding:22px;box-shadow:var(--shadow);margin-bottom:24px}
+.faltante-head{display:flex;align-items:flex-start;justify-content:space-between;gap:18px;flex-wrap:wrap}
+.faltante-head h2{font-size:21px}
+.faltante-head p{color:#dcecfb;font-size:14px;line-height:1.55;margin-top:5px;max-width:560px}
+.faltante-amount{font-size:38px;font-weight:800;letter-spacing:-.6px;white-space:nowrap;line-height:1.1}
+.faltante-amount small{display:block;font-size:13px;font-weight:650;color:#dcecfb;letter-spacing:0;text-align:right;margin-top:4px}
+.faltante-eq{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:18px}
+.faltante-eq .eq-item{background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.22);border-radius:13px;padding:13px 15px;min-width:0}
+.faltante-eq .eq-label{font-size:13px;font-weight:650;color:#dcecfb}
+.faltante-eq .eq-value{font-size:20px;font-weight:800;margin-top:4px;white-space:nowrap}
+.faltante-eq .eq-item.final{background:#fff;color:var(--blue-dark)}
+.faltante-eq .eq-item.final .eq-label{color:var(--muted)}
+.faltante-note{color:#dcecfb;font-size:14px;line-height:1.55;margin-top:14px}
+@media(max-width:640px){
+  .panel-cards{grid-template-columns:1fr 1fr;gap:10px}
+  .panel-cards .kpi:last-child{grid-column:1/-1}
+  .faltante{padding:18px}
+  .faltante-amount{font-size:32px}
+  .faltante-amount small{text-align:left}
+  .faltante-eq{grid-template-columns:1fr 1fr;gap:10px}
+  .faltante-eq .eq-value{font-size:18px}
+}
 .cols2{grid-template-columns:1.5fr 1fr}
 .cols2eq{grid-template-columns:1fr 1fr}
 .cols3{grid-template-columns:repeat(3,1fr)}
@@ -332,36 +361,72 @@ function vPanel(){
        '<div class="step"><div class="num">2</div><b>Registra movimientos</b><span class="muted small">Ingresos y gastos a mano, en segundos, con el botón azul.</span></div>'+
        '<div class="step"><div class="num">3</div><b>Controla y ahorra</b><span class="muted small">Presupuestos por categoría y metas de ahorro con avisos.</span></div></div>';
   }
-  h+='<div class="grid kpis">'+
-    '<div class="card kpi"><div class="label">Ingresos del mes</div><div class="value pos">'+fmt(t.ingresos)+'</div><div class="hint">'+esc(monthLabel(panelMonth))+"</div></div>"+
-    '<div class="card kpi"><div class="label">Gastos del mes</div><div class="value neg">'+fmt(t.gastos)+'</div><div class="hint">'+esc(monthLabel(panelMonth))+"</div></div>"+
-    '<div class="card kpi"><div class="label">Balance del mes</div><div class="value '+(t.balance>=0?"pos":"neg")+'">'+fmtSigned(t.balance)+'</div><div class="hint">'+(t.ingresos?("Ahorras el "+Math.round(t.balance/t.ingresos*100)+"% de tus ingresos"):"Sin ingresos registrados")+"</div></div>"+
-    '<div class="card kpi"><div class="label">Patrimonio total</div><div class="value">'+fmt(total)+'</div><div class="hint">Bancos '+fmt(bancos)+(deuda?" · Deuda tarjeta "+fmt(deuda):"")+"</div></div></div>";
   var transfers=monthMovements(panelMonth).filter(function(m){return m.tipo==="transferencia"})
     .sort(function(a,b){return b.fecha.localeCompare(a.fecha)||b.creado_en.localeCompare(a.creado_en)});
   var transferTotal=transfers.reduce(function(s,m){return s+m.importeCents},0);
-  h+='<div class="card transfer-card"><div class="transfer-head"><div><h3>Transferencias del mes</h3>'+
-     '<p class="muted small" style="margin-top:4px">'+(transfers.length===1?"1 transferencia":transfers.length+" transferencias")+
-     " en "+esc(monthLabel(panelMonth))+' · Entre tus cuentas propias · No cuentan como ingreso ni gasto</p></div>'+
-     '<div class="transfer-total">'+fmt(transferTotal)+"</div></div>";
-  if(transfers.length){
-    h+='<div class="transfer-list">'+transfers.slice(0,4).map(function(m){
-      var desc=m.descripcion&&m.descripcion.trim().toLowerCase()!=="transferencia"?" · "+esc(m.descripcion):"";
-      return '<div class="row"><div class="avatar" style="background:#0b63ce">⇄</div><div class="grow">'+
-        '<div class="title">'+esc(accName(m.cuenta_id))+" → "+esc(accName(m.cuenta_destino_id))+'</div>'+
-        '<div class="meta">'+dateLabel(m.fecha)+desc+'</div></div>'+
-        '<div class="amount" style="color:var(--blue-dark)">'+fmt(m.importeCents)+"</div></div>";
-    }).join("")+'</div><div style="margin-top:14px"><button class="btn secondary small" data-goto-transfers="'+panelMonth+'">Ver transferencias</button></div>';
+  var lastTransfer=transfers.length?transfers[0]:null;
+  /* Próximos pagos: gastos recurrentes activos que vencen en 30 días (incluye vencidos) */
+  var hoy=todayISO();
+  var limite30=new Date(+hoy.slice(0,4),+hoy.slice(5,7)-1,+hoy.slice(8,10)+30);
+  var limite30ISO=limite30.getFullYear()+"-"+String(limite30.getMonth()+1).padStart(2,"0")+"-"+String(limite30.getDate()).padStart(2,"0");
+  var pagosRec=state.recurrents.filter(function(r){return r.activo&&r.tipo==="gasto"&&r.proxima_fecha})
+    .sort(function(a,b){return a.proxima_fecha.localeCompare(b.proxima_fecha)});
+  var proximos=pagosRec.filter(function(r){return r.proxima_fecha<=limite30ISO});
+  var proximosTotal=proximos.reduce(function(s,r){return s+r.importeCents},0);
+  var proximosHint;
+  if(proximos.length){
+    var primero=proximos[0];
+    proximosHint=(proximos.length===1?"1 pago recurrente":proximos.length+" pagos recurrentes")+
+      " · Próximo: "+esc(primero.nombre)+" el "+dateLabel(primero.proxima_fecha)+
+      (primero.proxima_fecha<hoy?" (vencido)":"");
+  }else if(pagosRec.length){
+    proximosHint="Sin pagos en los próximos 30 días · Siguiente: "+esc(pagosRec[0].nombre)+" el "+dateLabel(pagosRec[0].proxima_fecha);
   }else{
-    h+='<p class="transfer-empty">Todavía no hay transferencias entre tus cuentas en '+esc(monthLabel(panelMonth))+
-       '. Cuando registres una, aparecerá aquí con su cuenta de origen, destino e importe.</p>';
+    proximosHint="Sin pagos recurrentes registrados";
   }
-  h+="</div>";
+  /* Grupo 1: el mes en cifras */
+  h+='<section class="panel-group" aria-label="Resumen del mes"><h2>El mes en cifras</h2><div class="panel-cards">'+
+    '<div class="card kpi"><div class="label">Ingresos del mes</div><div class="value pos">'+fmt(t.ingresos)+'</div><div class="hint">'+esc(monthLabel(panelMonth))+"</div></div>"+
+    '<div class="card kpi"><div class="label">Gastos del mes</div><div class="value neg">'+fmt(t.gastos)+'</div><div class="hint">'+esc(monthLabel(panelMonth))+"</div></div>"+
+    '<div class="card kpi"><div class="label">Balance del mes</div><div class="value '+(t.balance>=0?"pos":"neg")+'">'+fmtSigned(t.balance)+'</div><div class="hint">'+(t.ingresos?("Ahorras el "+Math.round(t.balance/t.ingresos*100)+"% de tus ingresos"):"Sin ingresos registrados")+"</div></div>"+
+    "</div></section>";
+  /* Grupo 2: patrimonio, transferencias y próximos pagos */
+  h+='<section class="panel-group" aria-label="Patrimonio y compromisos"><h2>Tu dinero y compromisos</h2><div class="panel-cards">'+
+    '<div class="card kpi"><div class="label">Patrimonio neto</div><div class="value">'+fmt(total)+'</div><div class="hint">Bancos '+fmt(bancos)+(deuda?" · Deuda tarjeta "+fmt(deuda):"")+"</div></div>"+
+    '<div class="card kpi"><div class="label">Transferencias del mes</div><div class="value" style="color:var(--blue-dark)">'+fmt(transferTotal)+'</div><div class="hint">'+
+      (transfers.length===1?"1 transferencia":transfers.length+" transferencias")+" en "+esc(monthLabel(panelMonth))+
+      " · Entre tus cuentas propias · No cuentan como ingreso ni gasto"+
+      (lastTransfer?"<br>Última: "+esc(accName(lastTransfer.cuenta_id))+" → "+esc(accName(lastTransfer.cuenta_destino_id))+" · "+dateLabel(lastTransfer.fecha):"")+
+      '</div><button class="btn secondary small kpi-action" data-goto-transfers="'+panelMonth+'">Ver transferencias</button></div>'+
+    '<div class="card kpi"><div class="label">Próximos pagos (30 días)</div><div class="value'+(proximosTotal?" neg":"")+'">'+fmt(proximosTotal)+'</div><div class="hint">'+proximosHint+"</div></div>"+
+    "</div></section>";
+  /* Faltante por Completar: ingreso total + faltante − gastos totales = 1,00 € de saldo final.
+     Solo cuentan ingresos y gastos del mes actual; las transferencias entre cuentas propias no cuentan. */
+  var faltante=Math.max(0,t.gastos-t.ingresos+100);
+  var saldoFinal=t.ingresos+faltante-t.gastos;
+  var caixa=null;
+  state.accounts.forEach(function(a){if(!caixa&&a.nombre&&a.nombre.toLowerCase().indexOf("caixa")>=0)caixa=a});
+  var destino=caixa?esc(caixa.nombre):"Caixa";
+  h+='<section class="faltante" aria-label="Faltante por Completar"><div class="faltante-head"><div>'+
+     "<h2>Faltante por Completar</h2>"+
+     "<p>Cantidad a ingresar en "+destino+" para que, sumada al ingreso total de "+esc(monthLabel(panelMonth))+
+     ", alcance para pagar todos los gastos del mes y quede un saldo positivo final de 1,00&nbsp;€.</p></div>"+
+     '<div class="faltante-amount">'+fmt(faltante)+"<small>a ingresar en "+destino+"</small></div></div>"+
+     '<div class="faltante-eq">'+
+     '<div class="eq-item"><div class="eq-label">Ingreso total</div><div class="eq-value">'+fmt(t.ingresos)+"</div></div>"+
+     '<div class="eq-item"><div class="eq-label">+ Faltante por Completar</div><div class="eq-value">'+fmt(faltante)+"</div></div>"+
+     '<div class="eq-item"><div class="eq-label">− Gastos totales</div><div class="eq-value">'+fmt(t.gastos)+"</div></div>"+
+     '<div class="eq-item final"><div class="eq-label">= Saldo final</div><div class="eq-value">'+fmt(saldoFinal)+"</div></div>"+
+     "</div>"+
+     '<p class="faltante-note">'+(faltante>0
+        ? "Comprobación: "+fmt(t.ingresos)+" + "+fmt(faltante)+" − "+fmt(t.gastos)+" = "+fmt(saldoFinal)+". Ingresa "+fmt(faltante)+" en "+destino+" y el mes cuadra con 1,00&nbsp;€ a favor."
+        : "Ya cuadra: tus ingresos cubren todos los gastos del mes y el euro objetivo. Sobran "+fmt(saldoFinal-100)+" por encima de ese euro, así que no falta ingresar nada en "+destino+".")+
+     "</p></section>";
   var byCat={};
   monthMovements(panelMonth).forEach(function(m){if(m.tipo==="gasto"){var k=m.categoria_id||"";byCat[k]=(byCat[k]||0)+m.importeCents}});
   var parts=Object.keys(byCat).map(function(k){var c=catOf(k);return{label:c?c.nombre:"Sin categoría",value:byCat[k],color:c?c.color:"#64748b"}}).sort(function(a,b){return b.value-a.value});
   var months=[];for(var i=5;i>=0;i--){var ym=shiftMonth(panelMonth,-i);var mt=monthTotals(ym);months.push({label:monthLabel(ym).split(" ")[0].slice(0,3),ingresos:mt.ingresos,gastos:mt.gastos})}
-  h+='<div class="grid cols2" style="margin-top:16px"><div class="card"><h3 style="margin-bottom:12px">Últimos 6 meses</h3>'+barsSVG(months)+'</div>'+
+  h+='<div class="grid cols2"><div class="card"><h3 style="margin-bottom:12px">Últimos 6 meses</h3>'+barsSVG(months)+'</div>'+
      '<div class="card"><h3 style="margin-bottom:12px">Gastos por categoría</h3><div style="display:flex;justify-content:center">'+donutSVG(parts)+"</div>"+
      '<div class="legend">'+parts.map(function(p){return '<span><span class="sw" style="background:'+esc(p.color)+'"></span>'+esc(p.label)+" · "+fmt(p.value)+"</span>"}).join("")+"</div></div></div>";
   var alerts=buildAlerts();
