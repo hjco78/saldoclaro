@@ -43,6 +43,13 @@ p{margin:0}
 .month-nav{display:flex;align-items:center;gap:8px}
 .month-nav .mlabel{font-weight:700;min-width:150px;text-align:center}
 .month-nav .mlabel::first-letter{text-transform:uppercase}
+.month-nav .mlabel.current-month{display:inline-block;min-width:0;background:#fff;border:1px solid var(--line);border-radius:11px;padding:10px 16px;color:var(--blue-dark)}
+.transfer-card{margin-top:16px}
+.transfer-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.transfer-total{font-size:27px;font-weight:800;color:var(--blue-dark);letter-spacing:-.4px;white-space:nowrap}
+.transfer-empty{color:var(--muted);margin-top:12px;line-height:1.55}
+.transfer-list{margin-top:8px}
+.transfer-card .transfer-list .row .title{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;line-height:1.35}
 .icon-btn{width:40px;height:40px;border-radius:11px;border:1px solid var(--line);background:#fff;font-size:17px;color:var(--blue-dark)}
 .btn{border:0;border-radius:11px;padding:11px 18px;font-weight:700;font-size:15px;min-height:44px;background:var(--blue);color:#fff}
 .btn:hover{background:var(--blue-dark)}
@@ -256,9 +263,10 @@ function updateSyncSide(){
   if(state.settings.scriptUrl){dot.classList.remove("off");txt.textContent=state.settings.lastSync?("Sincronizado: "+state.settings.lastSync):"Hoja conectada, sin sincronizar aún";}
   else{dot.classList.add("off");txt.textContent="Guardado en este navegador";}
 }
-function topbar(title,sub,showMonth){
+function topbar(title,sub,showMonth,currentOnly){
   var h='<div class="topbar"><div><h1>'+esc(title)+'</h1><p class="sub">'+esc(sub)+"</p></div>";
-  if(showMonth)h+='<div class="month-nav"><button class="icon-btn" id="mPrev" aria-label="Mes anterior">‹</button><span class="mlabel">'+esc(monthLabel(curMonth))+'</span><button class="icon-btn" id="mNext" aria-label="Mes siguiente">›</button></div>';
+  if(showMonth&&currentOnly)h+='<div class="month-nav"><span class="mlabel current-month" aria-label="Mes y año actual">'+esc(monthLabel(todayISO().slice(0,7)))+"</span></div>";
+  else if(showMonth)h+='<div class="month-nav"><button class="icon-btn" id="mPrev" aria-label="Mes anterior">‹</button><span class="mlabel">'+esc(monthLabel(curMonth))+'</span><button class="icon-btn" id="mNext" aria-label="Mes siguiente">›</button></div>';
   return h+"</div>";
 }
 function bindMonth(){
@@ -314,24 +322,45 @@ function barsSVG(months){
 }
 /* ============ Panel ============ */
 function vPanel(){
-  var t=monthTotals(curMonth);
+  var panelMonth=todayISO().slice(0,7);
+  var t=monthTotals(panelMonth);
   var bancos=0,deuda=0,total=0;
   state.accounts.forEach(function(a){var b=accountBalance(a);total+=b;if(a.tipo==="tarjeta"){if(b<0)deuda+=-b}else bancos+=b});
-  var h=topbar("Panel","Resumen de "+monthLabel(curMonth),true);
+  var h=topbar("Panel","Resumen de "+monthLabel(panelMonth),true,true);
   if(!state.accounts.length){
     h+='<div class="guide"><div class="step"><div class="num">1</div><b>Crea tus cuentas</b><span class="muted small">Tu banco y tu tarjeta de crédito, con su saldo de hoy.</span></div>'+
        '<div class="step"><div class="num">2</div><b>Registra movimientos</b><span class="muted small">Ingresos y gastos a mano, en segundos, con el botón azul.</span></div>'+
        '<div class="step"><div class="num">3</div><b>Controla y ahorra</b><span class="muted small">Presupuestos por categoría y metas de ahorro con avisos.</span></div></div>';
   }
   h+='<div class="grid kpis">'+
-    '<div class="card kpi"><div class="label">Ingresos del mes</div><div class="value pos">'+fmt(t.ingresos)+'</div><div class="hint">'+esc(monthLabel(curMonth))+"</div></div>"+
-    '<div class="card kpi"><div class="label">Gastos del mes</div><div class="value neg">'+fmt(t.gastos)+'</div><div class="hint">'+esc(monthLabel(curMonth))+"</div></div>"+
+    '<div class="card kpi"><div class="label">Ingresos del mes</div><div class="value pos">'+fmt(t.ingresos)+'</div><div class="hint">'+esc(monthLabel(panelMonth))+"</div></div>"+
+    '<div class="card kpi"><div class="label">Gastos del mes</div><div class="value neg">'+fmt(t.gastos)+'</div><div class="hint">'+esc(monthLabel(panelMonth))+"</div></div>"+
     '<div class="card kpi"><div class="label">Balance del mes</div><div class="value '+(t.balance>=0?"pos":"neg")+'">'+fmtSigned(t.balance)+'</div><div class="hint">'+(t.ingresos?("Ahorras el "+Math.round(t.balance/t.ingresos*100)+"% de tus ingresos"):"Sin ingresos registrados")+"</div></div>"+
     '<div class="card kpi"><div class="label">Patrimonio total</div><div class="value">'+fmt(total)+'</div><div class="hint">Bancos '+fmt(bancos)+(deuda?" · Deuda tarjeta "+fmt(deuda):"")+"</div></div></div>";
+  var transfers=monthMovements(panelMonth).filter(function(m){return m.tipo==="transferencia"})
+    .sort(function(a,b){return b.fecha.localeCompare(a.fecha)||b.creado_en.localeCompare(a.creado_en)});
+  var transferTotal=transfers.reduce(function(s,m){return s+m.importeCents},0);
+  h+='<div class="card transfer-card"><div class="transfer-head"><div><h3>Transferencias del mes</h3>'+
+     '<p class="muted small" style="margin-top:4px">'+(transfers.length===1?"1 transferencia":transfers.length+" transferencias")+
+     " en "+esc(monthLabel(panelMonth))+' · Entre tus cuentas propias · No cuentan como ingreso ni gasto</p></div>'+
+     '<div class="transfer-total">'+fmt(transferTotal)+"</div></div>";
+  if(transfers.length){
+    h+='<div class="transfer-list">'+transfers.slice(0,4).map(function(m){
+      var desc=m.descripcion&&m.descripcion.trim().toLowerCase()!=="transferencia"?" · "+esc(m.descripcion):"";
+      return '<div class="row"><div class="avatar" style="background:#0b63ce">⇄</div><div class="grow">'+
+        '<div class="title">'+esc(accName(m.cuenta_id))+" → "+esc(accName(m.cuenta_destino_id))+'</div>'+
+        '<div class="meta">'+dateLabel(m.fecha)+desc+'</div></div>'+
+        '<div class="amount" style="color:var(--blue-dark)">'+fmt(m.importeCents)+"</div></div>";
+    }).join("")+'</div><div style="margin-top:14px"><button class="btn secondary small" data-goto-transfers="'+panelMonth+'">Ver transferencias</button></div>';
+  }else{
+    h+='<p class="transfer-empty">Todavía no hay transferencias entre tus cuentas en '+esc(monthLabel(panelMonth))+
+       '. Cuando registres una, aparecerá aquí con su cuenta de origen, destino e importe.</p>';
+  }
+  h+="</div>";
   var byCat={};
-  monthMovements(curMonth).forEach(function(m){if(m.tipo==="gasto"){var k=m.categoria_id||"";byCat[k]=(byCat[k]||0)+m.importeCents}});
+  monthMovements(panelMonth).forEach(function(m){if(m.tipo==="gasto"){var k=m.categoria_id||"";byCat[k]=(byCat[k]||0)+m.importeCents}});
   var parts=Object.keys(byCat).map(function(k){var c=catOf(k);return{label:c?c.nombre:"Sin categoría",value:byCat[k],color:c?c.color:"#64748b"}}).sort(function(a,b){return b.value-a.value});
-  var months=[];for(var i=5;i>=0;i--){var ym=shiftMonth(curMonth,-i);var mt=monthTotals(ym);months.push({label:monthLabel(ym).split(" ")[0].slice(0,3),ingresos:mt.ingresos,gastos:mt.gastos})}
+  var months=[];for(var i=5;i>=0;i--){var ym=shiftMonth(panelMonth,-i);var mt=monthTotals(ym);months.push({label:monthLabel(ym).split(" ")[0].slice(0,3),ingresos:mt.ingresos,gastos:mt.gastos})}
   h+='<div class="grid cols2" style="margin-top:16px"><div class="card"><h3 style="margin-bottom:12px">Últimos 6 meses</h3>'+barsSVG(months)+'</div>'+
      '<div class="card"><h3 style="margin-bottom:12px">Gastos por categoría</h3><div style="display:flex;justify-content:center">'+donutSVG(parts)+"</div>"+
      '<div class="legend">'+parts.map(function(p){return '<span><span class="sw" style="background:'+esc(p.color)+'"></span>'+esc(p.label)+" · "+fmt(p.value)+"</span>"}).join("")+"</div></div></div>";
@@ -1018,6 +1047,10 @@ function bindAll(attr,fn){
 }
 function bindView(){
   bindAll("data-goto",function(v){view=v;render();window.scrollTo(0,0)});
+  bindAll("data-goto-transfers",function(mes){
+    filters={q:"",tipo:"transferencia",cuenta:"",categoria:"",mes:mes,dia:""};
+    view="movimientos";render();window.scrollTo(0,0);
+  });
   bindAll("data-edit-mov",function(id){movementForm(byId(state.movements,id))});
   bindAll("data-del-mov",function(id){
     var m=byId(state.movements,id);
